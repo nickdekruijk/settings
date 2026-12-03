@@ -4,6 +4,15 @@ All notable changes to `nickdekruijk/settings` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.1] - 2026-12-03
+
+### Fixed
+- `Setting::get()` called with an array of columns, as Eloquent code does on a model
+  instance (`$model->get(['id', 'key'])`), returns the rows instead of failing with
+  "Array to string conversion". The static `get($key)` took the place of Eloquent's
+  `get()`, so an admin panel listing the settings broke. Reading a setting by key is
+  unchanged.
+
 ## [1.4.0] - 2026-08-14
 
 ### Fixed

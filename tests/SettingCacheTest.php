@@ -118,4 +118,20 @@ class SettingCacheTest extends TestCase
     {
         $this->assertSame([''], setting_array('nope'));
     }
+
+    /**
+     * Code that lists the settings as rows, an admin panel's index for one, calls
+     * get() with a list of columns on an instance. The static get($key) took that
+     * list for a key and failed with "Array to string conversion".
+     */
+    public function test_get_with_a_list_of_columns_returns_the_rows()
+    {
+        Setting::set(['a' => 'one', 'b' => 'two']);
+
+        $rows = (new Setting)->get(['key', 'value']);
+
+        $this->assertInstanceOf(\Illuminate\Database\Eloquent\Collection::class, $rows);
+        $this->assertSame(['a' => 'one', 'b' => 'two'], $rows->pluck('value', 'key')->all());
+        $this->assertSame('one', Setting::get('a'));
+    }
 }

@@ -153,6 +153,13 @@ class Setting extends Model
      */
     public static function get($key, $default = null, $keySeperator = false)
     {
+        // This static takes the place of Eloquent's get(), which PHP lets code reach on
+        // an instance: $setting->get(['id', 'key']), as an admin panel listing the
+        // settings does. A list of columns is never a setting key, so hand it to a query.
+        if (is_array($key)) {
+            return static::query()->get($key);
+        }
+
         $cached = cache(self::cacheKey($key));
 
         if (is_array($cached) && array_key_exists('value', $cached)) {

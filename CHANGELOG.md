@@ -4,6 +4,16 @@ All notable changes to `nickdekruijk/settings` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-08
+
+### Changed
+- A cache miss now fetches every setting with one query and caches them all, instead of
+  one query for the requested key. After the cache expired or was flushed, a page that
+  reads several settings ran one query per setting; it now runs one. Settings that are
+  already cached, also ones stored with `Setting::cache()`, are left as they are. A key
+  that isn't in the database is still cached as missing. Saving a setting still forgets
+  only that key.
+
 ## [1.4.1] - 2026-12-03
 
 ### Fixed

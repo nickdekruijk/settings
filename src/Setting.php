@@ -113,6 +113,36 @@ class Setting extends Model
     }
 
     /**
+     * Fetch every setting with one query and cache the ones that aren't cached yet.
+     *
+     * An entry that is already cached is left alone, so warming never overwrites a
+     * value stored with Setting::cache().
+     *
+     * @return array<string, mixed>
+     */
+    private static function warmCache()
+    {
+        $values = static::query()->pluck('value', 'key')->all();
+        if (!$values) {
+            return $values;
+        }
+
+        $cached = cache()->many(array_map(fn ($key) => self::cacheKey($key), array_keys($values)));
+        $missing = [];
+        foreach ($values as $key => $value) {
+            $entry = $cached[self::cacheKey($key)] ?? null;
+            if (!is_array($entry) || !array_key_exists('value', $entry)) {
+                $missing[self::cacheKey($key)] = ['value' => $value];
+            }
+        }
+        if ($missing) {
+            cache()->putMany($missing, now()->addMinutes(config('settings.cache_expires', 60)));
+        }
+
+        return $values;
+    }
+
+    /**
      * Remove a Setting from the cache so the next read hits the database again.
      *
      * @return void
@@ -166,10 +196,15 @@ class Setting extends Model
             // Cache hit, use the raw value as stored
             $value = $cached['value'];
         } else {
-            // Not in cache yet, so fetch it from model and cache the raw value
-            $setting = Setting::where('key', $key)->first();
-            $value = $setting->value ?? null;
-            self::store($key, $value);
+            // Not in cache yet. Settings usually go cold together (a flushed or expired
+            // cache), and a page reads several of them, so warm them all with one query
+            // instead of one query per key.
+            $values = self::warmCache();
+            $value = $values[$key] ?? null;
+            if (!array_key_exists($key, $values)) {
+                // Cache the missing setting too, so its default doesn't cost a query
+                self::store($key, null);
+            }
         }
 
         // Use the default value if the setting isn't present in the database

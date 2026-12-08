@@ -134,4 +134,53 @@ class SettingCacheTest extends TestCase
         $this->assertSame(['a' => 'one', 'b' => 'two'], $rows->pluck('value', 'key')->all());
         $this->assertSame('one', Setting::get('a'));
     }
+
+    /**
+     * A cold cache must cost one query for all settings, not one per key: a page
+     * reads several settings and they expire together.
+     */
+    public function test_cold_cache_loads_all_settings_with_one_query()
+    {
+        Setting::set(['a' => 'one', 'b' => 'two', 'c' => '0']);
+        cache()->flush();
+
+        DB::enableQueryLog();
+        $this->assertSame('one', setting('a'));
+        $this->assertSame('two', setting('b'));
+        $this->assertSame('0', setting('c'));
+        $this->assertSame('fallback', setting('nope', 'fallback'));
+        $this->assertNull(setting('nope'));
+        $this->assertCount(2, DB::getQueryLog(), 'One query to warm the cache, one for the missing key');
+    }
+
+    /**
+     * Warming the cache must pick up a value that changed in the database
+     * behind the back of the cache.
+     */
+    public function test_cold_cache_reads_current_values()
+    {
+        Setting::set(['a' => 'one', 'b' => 'two']);
+        setting('a');
+        setting('b');
+
+        DB::table('settings')->where('key', 'b')->update(['value' => 'three']);
+        cache()->flush();
+
+        $this->assertSame('three', setting('b'));
+        $this->assertSame('one', setting('a'));
+    }
+
+    /**
+     * Warming the cache for one missing key must not overwrite a value that is
+     * already cached, such as one stored with Setting::cache().
+     */
+    public function test_cold_cache_keeps_values_that_are_already_cached()
+    {
+        Setting::set(['a' => 'one', 'b' => 'two']);
+        cache()->flush();
+        Setting::cache('a', 'override');
+
+        $this->assertSame('two', setting('b'));
+        $this->assertSame('override', setting('a'));
+    }
 }

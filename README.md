@@ -53,6 +53,9 @@ Only the raw database value is cached, under a single key per setting. The `$def
 its own return type. A setting that is legitimately `"0"` or `""`, and a key that isn't in
 the database at all, are cached as well instead of hitting the database on every request.
 
+On a cache miss all settings are fetched with one query and cached together, so a page that
+reads several settings after the cache expired or was flushed runs one query, not one per key.
+
 To drop a cached value yourself use `NickDeKruijk\Settings\Setting::forget($key)`.
 `Setting::cache($key, null)` still does the same thing.
 

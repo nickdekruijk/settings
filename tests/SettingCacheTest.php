@@ -234,6 +234,43 @@ class SettingCacheTest extends TestCase
     }
 
     /**
+     * MySQL compares the key without looking at case, so setting('contact') has always
+     * found a setting stored as "Contact" there. Reading from the cached array must too.
+     */
+    public function test_key_in_another_case_finds_the_setting()
+    {
+        Setting::set(['Contact' => "a:1\nb:2", 'CAFÉ' => 'open']);
+
+        $this->assertSame("a:1\nb:2", setting('contact'));
+        $this->assertSame(['a' => '1', 'b' => '2'], setting_array('CONTACT'));
+        $this->assertSame('open', setting('café', 'fallback'));
+    }
+
+    /**
+     * A database that does look at case can hold both, and then each is its own setting.
+     */
+    public function test_exact_key_wins_over_a_key_in_another_case()
+    {
+        Setting::set(['Contact' => 'upper', 'contact' => 'lower']);
+
+        $this->assertSame('upper', setting('Contact'));
+        $this->assertSame('lower', setting('contact'));
+    }
+
+    /**
+     * An exact key without a value falls back to the default, not to a key in another case.
+     */
+    public function test_exact_key_without_a_value_uses_the_default()
+    {
+        DB::table('settings')->insert([
+            ['key' => 'Contact', 'value' => 'upper'],
+            ['key' => 'contact', 'value' => null],
+        ]);
+
+        $this->assertSame('fallback', setting('contact', 'fallback'));
+    }
+
+    /**
      * Start what Laravel sees as a new request: the memoized cache is emptied, the
      * cache store itself is kept.
      */

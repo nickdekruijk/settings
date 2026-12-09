@@ -23,6 +23,8 @@ If you don't like the default configuration options publish the config file and 
 ### Retrieving settings
 If the setting table is created (run `php artisan migrate`) and you added your first setting you can use `setting('key');` from anywhere in your application. The setting helper also accepts a default value in case the key isn't present in the database like `setting('key', 'defaultvalue');`. You can call `NickDeKruijk\Settings\Setting::get($key)` too.
 
+Upper and lower case don't matter: `setting('contact')` also finds a setting stored as `Contact`. If the database holds both, the exact key is used.
+
 ### Retrieving a setting as array
 When you have a setting with a value like this:
 ```

@@ -168,6 +168,33 @@ class Setting extends Model
     }
 
     /**
+     * The name under which a setting is stored: the key itself, or else the same key in
+     * another case.
+     *
+     * MySQL compares keys without looking at case, so setting('contact') has always found
+     * a setting stored as "Contact" there. The lookup in the cached array has to as well.
+     *
+     * @param  array<string, mixed>  $values
+     * @return int|string
+     */
+    private static function matchKey(array $values, $key)
+    {
+        $key = (string) $key;
+        if (array_key_exists($key, $values)) {
+            return $key;
+        }
+
+        $lower = mb_strtolower($key);
+        foreach (array_keys($values) as $name) {
+            if (mb_strtolower((string) $name) === $lower) {
+                return $name;
+            }
+        }
+
+        return $key;
+    }
+
+    /**
      * Split a raw setting value into seperate lines and key values.
      *
      * @return array
@@ -205,7 +232,8 @@ class Setting extends Model
             return static::query()->get($key);
         }
 
-        $value = self::values()[$key] ?? null;
+        $values = self::values();
+        $value = $values[self::matchKey($values, $key)] ?? null;
 
         // Use the default value if the setting isn't present in the database
         $value = $value ?? $default;

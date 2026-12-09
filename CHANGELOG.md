@@ -4,6 +4,16 @@ All notable changes to `nickdekruijk/settings` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.1] - 2026-12-09
+
+### Fixed
+- `setting('contact')` finds a setting stored as `Contact` again. Up to 1.4 the database
+  looked up the key, and MySQL does that without looking at case. Since 1.5 the key is
+  looked up in an array, which does, so such a setting silently came back as `null` or the
+  default. An exact key still goes first, so a database that holds both `Contact` and
+  `contact` keeps returning each its own value. This now also works on SQLite, where the
+  lookup was always case sensitive.
+
 ## [1.6.0] - 2026-12-09
 
 ### Changed
@@ -137,6 +147,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - First release: `Setting` model, migration, `setting()` helper and cache handling.
 
+[1.6.1]: https://github.com/nickdekruijk/settings/compare/1.6.0...1.6.1
+[1.6.0]: https://github.com/nickdekruijk/settings/compare/1.5.0...1.6.0
+[1.5.0]: https://github.com/nickdekruijk/settings/compare/1.4.1...1.5.0
+[1.4.1]: https://github.com/nickdekruijk/settings/compare/1.4.0...1.4.1
 [1.4.0]: https://github.com/nickdekruijk/settings/compare/1.3.2...1.4.0
 [1.3.2]: https://github.com/nickdekruijk/settings/compare/1.3.1...1.3.2
 [1.3.1]: https://github.com/nickdekruijk/settings/compare/1.3.0...1.3.1

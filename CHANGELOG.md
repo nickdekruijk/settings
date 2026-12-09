@@ -4,6 +4,20 @@ All notable changes to `nickdekruijk/settings` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-12-09
+
+### Changed
+- All settings are cached together as one entry instead of one entry per key, and on
+  Laravel 12.9 and later that entry is read through the memoized cache. A page now costs
+  one cache lookup per request, however many settings it reads; before, every `setting()`
+  call was its own lookup, also for a key read earlier in the same request. With the
+  database cache driver that was one query per call. A key that isn't in the database
+  costs nothing extra. Saving or deleting a setting, `Setting::forget()` and
+  `Setting::cache($key, null)` drop the whole entry, so the next read fetches all settings
+  again with one query. `Setting::cache($key, $value)` still overrides a single value.
+  Entries cached by an older version are no longer read and expire on their own, so no
+  cache flush is needed when deploying.
+
 ## [1.5.0] - 2026-12-08
 
 ### Changed

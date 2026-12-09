@@ -47,20 +47,23 @@ To update of create a new setting you use the setting helper with an array like 
 The setting will be added to the database or updated if it already exists. The Setting Model also triggers an event on created, updated and deleted that forgets the cached value, so the next read picks up the new one.
 
 ## Caching
-Only the raw database value is cached, under a single key per setting. The `$default` and
-`$keySeperator` arguments are applied after the cache read, so `setting('key')` and
-`setting_array('key')` can be mixed freely: they share one cache entry and each still gets
-its own return type. A setting that is legitimately `"0"` or `""`, and a key that isn't in
-the database at all, are cached as well instead of hitting the database on every request.
+All settings are cached together as one entry holding their raw database values. The
+`$default` and `$keySeperator` arguments are applied after the cache read, so
+`setting('key')` and `setting_array('key')` can be mixed freely and each still gets its own
+return type. A setting that is legitimately `"0"` or `""`, and a key that isn't in the
+database at all, cost no query either.
 
-On a cache miss all settings are fetched with one query and cached together, so a page that
-reads several settings after the cache expired or was flushed runs one query, not one per key.
+On Laravel 12.9 and later the entry is read through the memoized cache, so a request (or a
+queued job) looks it up once, however many settings it reads. With the database cache
+driver that is one query per request instead of one per `setting()` call. On a cache miss
+all settings are fetched with one query.
 
-To drop a cached value yourself use `NickDeKruijk\Settings\Setting::forget($key)`.
-`Setting::cache($key, null)` still does the same thing.
+Saving or deleting a setting drops the entry, so the next read picks up the new values. To
+drop it yourself use `NickDeKruijk\Settings\Setting::forget()`; `Setting::cache($key, null)`
+still does the same thing. `Setting::cache($key, $value)` overrides one cached value.
 
-Values cached by an older version are treated as a miss and refetched, so no cache flush is
-needed when deploying.
+Entries cached by an older version are not read anymore and expire on their own, so no
+cache flush is needed when deploying.
 
 ## Leap admin module
 Since 1.3.0 the package ships an admin screen for editing settings and registers it with

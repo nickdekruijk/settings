@@ -72,13 +72,66 @@ class Setting extends Model
     }
 
     /**
-     * Build the cache key for a setting key.
+     * The cache key of the one entry that holds every setting.
+     *
+     * The "*" keeps it apart from the per-key entries of older versions, which a
+     * setting called "all" would otherwise have used.
      *
      * @return string
      */
-    private static function cacheKey($key)
+    private static function cacheKey()
     {
-        return config('settings.cache_prefix', 'setting_') . $key;
+        return config('settings.cache_prefix', 'setting_') . '*';
+    }
+
+    /**
+     * The cache repository every read, write and forget goes through.
+     *
+     * On Laravel 12.9 and later this is the memoized repository, so the entry is
+     * read from the cache store once per request and once per queued job, however
+     * many settings a page reads. Laravel empties the memo between requests and
+     * jobs. Writes and forgets go through the same repository, so the memo is
+     * never stale within a request either.
+     *
+     * @return \Illuminate\Contracts\Cache\Repository
+     */
+    private static function repository()
+    {
+        $cache = cache();
+
+        return method_exists($cache, 'memo') ? $cache->memo() : $cache->store();
+    }
+
+    /**
+     * Every raw setting value, keyed by setting key, from the cache or the database.
+     *
+     * A cache miss costs one query for all settings. A key that isn't in the
+     * database is simply absent from the array, so its default costs no query.
+     *
+     * @return array<string, mixed>
+     */
+    private static function values()
+    {
+        $cached = self::repository()->get(self::cacheKey());
+        if (is_array($cached) && isset($cached['values']) && is_array($cached['values'])) {
+            return $cached['values'];
+        }
+
+        $values = static::query()->pluck('value', 'key')->all();
+        self::put($values);
+
+        return $values;
+    }
+
+    /**
+     * Store every raw setting value in the cache as one entry.
+     *
+     * @param  array<string, mixed>  $values
+     * @return void
+     */
+    private static function put(array $values)
+    {
+        self::repository()->put(self::cacheKey(), ['values' => $values], now()->addMinutes(config('settings.cache_expires', 60)));
     }
 
     /**
@@ -95,61 +148,23 @@ class Setting extends Model
             self::forget($key);
             return;
         }
-        self::store($key, $value);
+
+        $values = self::values();
+        $values[$key] = $value;
+        self::put($values);
     }
 
     /**
-     * Store a raw Setting value in the cache, null included.
+     * Drop the cached settings so the next read fetches them from the database again.
      *
-     * The value is wrapped in an array so a legitimately falsy setting ("0", "",
-     * null for a setting that doesn't exist) is still a cache hit instead of
-     * hitting the database on every request.
+     * All settings share one cache entry, so this forgets that entry, whichever
+     * key is given. The key is kept for the callers that pass one.
      *
      * @return void
      */
-    private static function store($key, $value)
+    public static function forget($key = null)
     {
-        cache([self::cacheKey($key) => ['value' => $value]], now()->addMinutes(config('settings.cache_expires', 60)));
-    }
-
-    /**
-     * Fetch every setting with one query and cache the ones that aren't cached yet.
-     *
-     * An entry that is already cached is left alone, so warming never overwrites a
-     * value stored with Setting::cache().
-     *
-     * @return array<string, mixed>
-     */
-    private static function warmCache()
-    {
-        $values = static::query()->pluck('value', 'key')->all();
-        if (!$values) {
-            return $values;
-        }
-
-        $cached = cache()->many(array_map(fn ($key) => self::cacheKey($key), array_keys($values)));
-        $missing = [];
-        foreach ($values as $key => $value) {
-            $entry = $cached[self::cacheKey($key)] ?? null;
-            if (!is_array($entry) || !array_key_exists('value', $entry)) {
-                $missing[self::cacheKey($key)] = ['value' => $value];
-            }
-        }
-        if ($missing) {
-            cache()->putMany($missing, now()->addMinutes(config('settings.cache_expires', 60)));
-        }
-
-        return $values;
-    }
-
-    /**
-     * Remove a Setting from the cache so the next read hits the database again.
-     *
-     * @return void
-     */
-    public static function forget($key)
-    {
-        cache()->forget(self::cacheKey($key));
+        self::repository()->forget(self::cacheKey());
     }
 
     /**
@@ -174,7 +189,7 @@ class Setting extends Model
     /**
      * Get a Setting value from cache or database
      *
-     * Only the raw database value is cached, never the array form. Both
+     * Only the raw database values are cached, never the array form. Both
      * setting('x') and setting_array('x') read the same entry and each applies
      * its own $default and $keySeperator afterwards, so neither can hand the
      * other the wrong type.
@@ -190,22 +205,7 @@ class Setting extends Model
             return static::query()->get($key);
         }
 
-        $cached = cache(self::cacheKey($key));
-
-        if (is_array($cached) && array_key_exists('value', $cached)) {
-            // Cache hit, use the raw value as stored
-            $value = $cached['value'];
-        } else {
-            // Not in cache yet. Settings usually go cold together (a flushed or expired
-            // cache), and a page reads several of them, so warm them all with one query
-            // instead of one query per key.
-            $values = self::warmCache();
-            $value = $values[$key] ?? null;
-            if (!array_key_exists($key, $values)) {
-                // Cache the missing setting too, so its default doesn't cost a query
-                self::store($key, null);
-            }
-        }
+        $value = self::values()[$key] ?? null;
 
         // Use the default value if the setting isn't present in the database
         $value = $value ?? $default;

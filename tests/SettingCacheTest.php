@@ -2,7 +2,9 @@
 
 namespace NickDeKruijk\Settings\Tests;
 
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use NickDeKruijk\Settings\Setting;
 
 class SettingCacheTest extends TestCase
@@ -150,7 +152,7 @@ class SettingCacheTest extends TestCase
         $this->assertSame('0', setting('c'));
         $this->assertSame('fallback', setting('nope', 'fallback'));
         $this->assertNull(setting('nope'));
-        $this->assertCount(2, DB::getQueryLog(), 'One query to warm the cache, one for the missing key');
+        $this->assertCount(1, DB::getQueryLog(), 'One query for all settings, the missing key included');
     }
 
     /**
@@ -165,6 +167,7 @@ class SettingCacheTest extends TestCase
 
         DB::table('settings')->where('key', 'b')->update(['value' => 'three']);
         cache()->flush();
+        $this->newRequest();
 
         $this->assertSame('three', setting('b'));
         $this->assertSame('one', setting('a'));
@@ -182,5 +185,60 @@ class SettingCacheTest extends TestCase
 
         $this->assertSame('two', setting('b'));
         $this->assertSame('override', setting('a'));
+    }
+
+    /**
+     * A warm cache must cost one cache lookup per request, however many settings a
+     * page reads. With the database cache driver every lookup is a query, and a
+     * layout reading a dozen settings ran a dozen of them.
+     */
+    public function test_warm_cache_costs_one_lookup_per_request()
+    {
+        config(['cache.default' => 'database']);
+        Schema::create('cache', function (Blueprint $table) {
+            $table->string('key')->primary();
+            $table->mediumText('value');
+            $table->integer('expiration');
+        });
+        Setting::set(['a' => 'one', 'b' => "x:1\ny:2", 'c' => '0']);
+        setting('a');
+        $this->newRequest();
+
+        DB::enableQueryLog();
+        $this->assertSame('one', setting('a'));
+        $this->assertSame(['x' => '1', 'y' => '2'], setting_array('b'));
+        $this->assertSame('0', setting('c'));
+        $this->assertSame('fallback', setting('nope', 'fallback'));
+        $this->assertSame('one', setting('a'));
+
+        $queries = array_column(DB::getQueryLog(), 'query');
+        $this->assertCount(1, $queries);
+        $this->assertStringContainsString('cache', $queries[0]);
+    }
+
+    /**
+     * Saving a setting must show in a read later in the same request, also when
+     * the entry was already read in that request.
+     */
+    public function test_saved_setting_is_read_back_in_the_same_request()
+    {
+        Setting::set(['a' => 'one', 'b' => 'two']);
+        $this->assertSame('one', setting('a'));
+
+        Setting::set(['a' => 'three']);
+        $this->assertSame('three', setting('a'));
+        $this->assertSame('two', setting('b'));
+
+        Setting::where('key', 'b')->first()->delete();
+        $this->assertNull(setting('b'));
+    }
+
+    /**
+     * Start what Laravel sees as a new request: the memoized cache is emptied, the
+     * cache store itself is kept.
+     */
+    private function newRequest()
+    {
+        $this->app->forgetScopedInstances();
     }
 }
